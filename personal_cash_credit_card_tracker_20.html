@@ -1,0 +1,2046 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SmartFin — Personal Cash & Credit Card Tracker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .modal-overlay {
+      display: none;
+    }
+    .modal-overlay.open {
+      display: flex;
+    }
+    .tab-panel {
+      display: none;
+    }
+    .tab-panel.active {
+      display: block;
+    }
+    .privacy-active .amt-mask {
+      filter: blur(7px);
+      user-select: none;
+      transition: filter 0.15s ease;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+
+  <!-- PIN / Biometric Lock Screen Overlay (hidden by default unless lock enabled) -->
+  <div id="lockScreen" class="hidden fixed inset-0 z-[100] bg-slate-900/95 backdrop-blur-md items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl text-center space-y-4">
+      <div class="w-12 h-12 rounded-2xl bg-indigo-600 text-white mx-auto flex items-center justify-center font-extrabold text-xl">SF</div>
+      <div>
+        <h2 class="text-lg font-extrabold text-slate-900">SmartFin Locked</h2>
+        <p class="text-xs text-slate-500 mt-0.5">Enter your PIN or use biometrics to unlock.</p>
+      </div>
+      <form id="unlockForm" class="space-y-3">
+        <input id="unlockPinInput" type="password" inputmode="numeric" maxlength="8" placeholder="Enter PIN" class="w-full text-center tracking-[0.4em] text-lg font-bold px-4 py-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm transition">Unlock App</button>
+      </form>
+      <button type="button" id="biometricUnlockBtn" data-action="biometric-unlock" class="hidden w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-xs transition">Use Biometric Unlock</button>
+      <p id="unlockError" class="text-xs font-semibold text-rose-600 min-h-[1rem]"></p>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-[90] flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Header -->
+  <header class="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-slate-200/80 shadow-sm">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center font-extrabold text-sm shadow">SF</div>
+        <div>
+          <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 leading-none">SmartFin</h1>
+          <p class="text-[10px] sm:text-[11px] font-medium text-slate-500 mt-0.5">Offline-First Cash &amp; 20-Card Tracker</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <button type="button" id="privacyToggleBtn" data-action="toggle-privacy" title="Toggle Privacy Blur" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold border border-slate-200 transition">
+          <span id="privacyToggleLabel">Hide ₹</span>
+        </button>
+        <span id="cloudUserBadge" class="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200">Offline Mode</span>
+        <span id="syncStatusBadge" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">Saved locally</span>
+        <button type="button" data-action="export-ics" class="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold transition">Export .ics</button>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <nav class="max-w-7xl mx-auto px-3 sm:px-6 pb-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+      <button type="button" data-tab="dashboard" class="nav-tab px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap bg-indigo-600 text-white shadow-sm">Dashboard</button>
+      <button type="button" data-tab="cards" class="nav-tab px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap bg-slate-100 text-slate-600 hover:bg-slate-200">Cards (20)</button>
+      <button type="button" data-tab="banks" class="nav-tab px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap bg-slate-100 text-slate-600 hover:bg-slate-200">Banks &amp; Wallets</button>
+      <button type="button" data-tab="income" class="nav-tab px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap bg-slate-100 text-slate-600 hover:bg-slate-200">Income &amp; Reimb.</button>
+      <button type="button" data-tab="expenses" class="nav-tab px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap bg-slate-100 text-slate-600 hover:bg-slate-200">Expenses</button>
+      <button type="button" data-tab="history" class="nav-tab px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap bg-slate-100 text-slate-600 hover:bg-slate-200">History</button>
+      <button type="button" data-tab="budget" class="nav-tab px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap bg-slate-100 text-slate-600 hover:bg-slate-200">Budget &amp; Goals</button>
+      <button type="button" data-tab="backup" class="nav-tab px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap bg-slate-100 text-slate-600 hover:bg-slate-200">Backup &amp; Cloud</button>
+    </nav>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 space-y-5">
+
+    <!-- ==================== TAB 1: DASHBOARD ==================== -->
+    <section id="tab-dashboard" class="tab-panel active space-y-4">
+      <!-- Top 4 KPI Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div data-action="show-cards-breakdown" data-type="accounts" class="cursor-pointer bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm hover:border-emerald-300 hover:shadow transition">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-emerald-700">Common Cash &amp; Bank</span>
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">Tap to view</span>
+          </div>
+          <p id="kpiCommonCash" class="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums amt-mask">₹0</p>
+          <p class="mt-1 text-[11px] text-slate-500">Excludes reserved/purpose funds</p>
+        </div>
+
+        <div data-action="show-cards-breakdown" data-type="billed" class="cursor-pointer bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm hover:border-rose-300 hover:shadow transition">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-rose-700">Billed Dues</span>
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700">Edit / Pay</span>
+          </div>
+          <p id="kpiBilledDue" class="mt-2 text-2xl font-extrabold text-rose-600 tabular-nums amt-mask">₹0</p>
+          <p id="kpiBilledSub" class="mt-1 text-[11px] text-slate-500">0 cards with billed dues</p>
+        </div>
+
+        <div data-action="show-cards-breakdown" data-type="unbilled" class="cursor-pointer bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm hover:border-indigo-300 hover:shadow transition">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-indigo-700">Unbilled Dues</span>
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">Edit Dues</span>
+          </div>
+          <p id="kpiUnbilledDue" class="mt-2 text-2xl font-extrabold text-indigo-600 tabular-nums amt-mask">₹0</p>
+          <p id="kpiUnbilledSub" class="mt-1 text-[11px] text-slate-500">0 cards with unbilled balance</p>
+        </div>
+
+        <div data-tab="income" class="cursor-pointer bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm hover:border-amber-300 hover:shadow transition">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-amber-700">Pending Reimb.</span>
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700">Settle</span>
+          </div>
+          <p id="kpiPendingReimb" class="mt-2 text-2xl font-extrabold text-amber-600 tabular-nums amt-mask">₹0</p>
+          <p id="kpiPendingReimbSub" class="mt-1 text-[11px] text-slate-500">0 pending claims</p>
+        </div>
+      </div>
+
+      <!-- Reserved Funds + Smart Repayment Advisor -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-sm font-extrabold text-slate-900">Reserved / Purpose Funds</h2>
+              <p class="text-[11px] text-slate-500">Ring-fenced pockets excluded from Common Cash</p>
+            </div>
+            <span id="dashReservedTotal" class="text-sm font-extrabold text-violet-700 tabular-nums amt-mask">₹0</span>
+          </div>
+          <div id="dashReservedList" class="space-y-2 max-h-52 overflow-y-auto pr-1"></div>
+        </div>
+
+        <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-sm font-extrabold text-slate-900">Smart Repayment Advisor</h2>
+              <p class="text-[11px] text-slate-500">Upcoming card bills prioritized by due date</p>
+            </div>
+            <button type="button" data-action="show-cards-breakdown" data-type="billed" class="text-[11px] font-bold text-indigo-600 hover:underline">View All</button>
+          </div>
+          <div id="dashAdvisorList" class="space-y-2 max-h-52 overflow-y-auto pr-1"></div>
+        </div>
+      </div>
+
+      <!-- Chart + Best Card to Swipe Today -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm flex flex-col">
+          <h2 class="text-sm font-extrabold text-slate-900">Cash vs Card Liability</h2>
+          <p class="text-[11px] text-slate-500 mb-3">Liquid common cash compared to total card dues</p>
+          <div class="relative flex-1 min-h-[210px] flex items-center justify-center">
+            <canvas id="liabilityChart"></canvas>
+          </div>
+        </div>
+
+        <div class="lg:col-span-2 bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-sm font-extrabold text-slate-900">Best Card to Swipe Today</h2>
+              <p class="text-[11px] text-slate-500">Ranked by maximum interest-free days remaining</p>
+            </div>
+            <button type="button" data-tab="cards" class="text-[11px] font-bold text-indigo-600 hover:underline">All 20 Cards</button>
+          </div>
+          <div id="dashBestCardsList" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+        </div>
+      </div>
+
+      <!-- Common Banks & Wallets Summary -->
+      <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-extrabold text-slate-900">Common Banks &amp; Wallets</h2>
+          <button type="button" data-tab="banks" class="text-[11px] font-bold text-indigo-600 hover:underline">Manage Accounts</button>
+        </div>
+        <div id="dashCommonBanksGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: CARDS (20) ==================== -->
+    <section id="tab-cards" class="tab-panel space-y-4">
+      <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-extrabold text-slate-900">Credit Cards Portfolio (20 Cards)</h2>
+          <p class="text-xs text-slate-500">Track billing cycle, due dates, grace days, and manual/auto unbilled balances.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="cardFilterSelect" class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold bg-white">
+            <option value="all">All Cards (20)</option>
+            <option value="billed">With Billed Due</option>
+            <option value="unbilled">With Unbilled Due</option>
+            <option value="due_soon">Due in ≤ 7 Days</option>
+          </select>
+          <input id="cardSearchInput" type="search" placeholder="Search card name or last 4..." class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs w-48" />
+        </div>
+      </div>
+      <div id="cardsGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3"></div>
+    </section>
+
+    <!-- ==================== TAB 3: BANKS & WALLETS ==================== -->
+    <section id="tab-banks" class="tab-panel space-y-4">
+      <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-extrabold text-slate-900">Banks, Wallets, Cash &amp; Reserved Funds</h2>
+          <p class="text-xs text-slate-500">Reorder accounts, edit balances, or transfer funds seamlessly.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" data-action="open-transfer-modal" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold">Transfer Funds</button>
+          <button type="button" data-action="open-add-bank" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">+ Add Account</button>
+        </div>
+      </div>
+      <div id="banksList" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+    </section>
+
+    <!-- ==================== TAB 4: INCOME & REIMBURSEMENTS ==================== -->
+    <section id="tab-income" class="tab-panel space-y-4">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <!-- Add Income Form -->
+        <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-3">
+          <h2 class="text-sm font-extrabold text-slate-900">Add Income</h2>
+          <form id="incomeForm" class="space-y-2.5">
+            <input id="incTitle" type="text" required placeholder="Source (e.g. Salary, Freelance)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+            <div class="grid grid-cols-2 gap-2">
+              <input id="incAmount" type="number" step="0.01" min="0.01" required placeholder="Amount (₹)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs tabular-nums" />
+              <input id="incDate" type="date" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <select id="incAccount" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"></select>
+              <select id="incStatus" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                <option value="received">Received</option>
+                <option value="pending">Pending</option>
+              </select>
+            </div>
+            <input id="incNotes" type="text" placeholder="Notes (optional)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+            <button type="submit" class="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Save Income</button>
+          </form>
+        </div>
+
+        <!-- Pending Reimbursements + Income List -->
+        <div class="lg:col-span-2 space-y-4">
+          <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-extrabold text-amber-800">Pending Reimbursements</h2>
+              <span id="reimbTotalBadge" class="text-xs font-extrabold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200 amt-mask">₹0</span>
+            </div>
+            <div id="reimbursementsList" class="space-y-2"></div>
+          </div>
+
+          <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-3">
+            <h2 class="text-sm font-extrabold text-slate-900">Recent Income</h2>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead>
+                  <tr class="border-b border-slate-200 text-slate-500">
+                    <th class="py-2 pr-2">Date</th>
+                    <th class="py-2 pr-2">Source</th>
+                    <th class="py-2 pr-2">Account</th>
+                    <th class="py-2 pr-2">Status</th>
+                    <th class="py-2 pr-2 text-right">Amount</th>
+                    <th class="py-2 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="incomeTableBody" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: EXPENSES ==================== -->
+    <section id="tab-expenses" class="tab-panel space-y-4">
+      <!-- Add Expense Form Card -->
+      <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-extrabold text-slate-900">Log Expense</h2>
+          <span class="text-[11px] text-slate-500">Supports itemized notes, #hashtags, splits &amp; reimbursements</span>
+        </div>
+        <form id="expenseForm" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+          <input id="expDate" type="date" required class="px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+          <input id="expCategory" type="text" required placeholder="Category (Food, Fuel...)" list="expCategoryList" class="px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+          <datalist id="expCategoryList">
+            <option value="Food & Dining"></option>
+            <option value="Groceries"></option>
+            <option value="Transport & Fuel"></option>
+            <option value="Shopping"></option>
+            <option value="Utilities & Bills"></option>
+            <option value="Health & Medical"></option>
+            <option value="Travel"></option>
+            <option value="Work / Reimbursable"></option>
+            <option value="Misc"></option>
+          </datalist>
+          <input id="expSubcategory" type="text" placeholder="Subcategory / Itemized" class="px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+          <input id="expAmount" type="number" step="0.01" min="0.01" required placeholder="Amount (₹)" class="px-3 py-2 rounded-xl border border-slate-200 text-xs tabular-nums" />
+          <select id="expSource" required class="px-3 py-2 rounded-xl border border-slate-200 text-xs"></select>
+          <input id="expTags" type="text" placeholder="#tags (e.g. #trip #office)" class="px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+
+          <input id="expNotes" type="text" placeholder="Notes / split details (e.g. Split 50% with Ravi)" class="sm:col-span-2 lg:col-span-3 px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+          <label class="flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-50/60 border border-amber-200 text-xs font-semibold text-amber-800 cursor-pointer">
+            <input id="expReimb" type="checkbox" class="rounded text-amber-600" />
+            <span>Reimbursable</span>
+          </label>
+          <input id="expSplitWith" type="text" placeholder="Split with (optional)" class="px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+          <button type="submit" class="py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">+ Save Expense</button>
+        </form>
+      </div>
+
+      <!-- Period Filters & Statement Actions -->
+      <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="stmtPeriodType" class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold bg-white">
+              <option value="month">Month-wise</option>
+              <option value="day">Day-wise</option>
+              <option value="year">Year-wise</option>
+              <option value="all">All Time</option>
+            </select>
+            <input id="stmtDateInput" type="date" class="hidden px-3 py-1.5 rounded-xl border border-slate-200 text-xs" />
+            <input id="stmtMonthInput" type="month" class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs" />
+            <input id="stmtYearInput" type="number" min="2000" max="2100" step="1" class="hidden px-3 py-1.5 rounded-xl border border-slate-200 text-xs w-24" />
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" data-action="preview-expense-stmt" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold">Preview Statement</button>
+            <button type="button" data-action="export-expense-pdf" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">Export PDF</button>
+          </div>
+        </div>
+
+        <!-- Live Period Sum Strip -->
+        <div id="expensePeriodSummary" class="rounded-2xl bg-gradient-to-r from-slate-900 to-indigo-900 text-white px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+          <div class="flex items-center gap-2">
+            <span id="expensePeriodBadge" class="px-2 py-0.5 rounded-full bg-white/15 font-bold text-[11px]">Month-wise</span>
+            <span id="expensePeriodLabel" class="font-semibold text-indigo-100">All Expenses</span>
+          </div>
+          <div class="flex items-center gap-3 tabular-nums">
+            <span class="text-indigo-200 text-xs"><strong id="expensePeriodCount">0</strong> items</span>
+            <span id="expensePeriodSum" class="font-extrabold text-emerald-300 amt-mask">₹0</span>
+          </div>
+        </div>
+
+        <!-- Search & Secondary Filters -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <input id="expSearchInput" type="search" placeholder="Search category, notes, #tag..." class="flex-1 min-w-[200px] px-3 py-1.5 rounded-xl border border-slate-200 text-xs" />
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="expSourceFilter" class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-white">
+              <option value="all">All Sources</option>
+              <option value="bank">Banks &amp; Wallets</option>
+              <option value="card">Credit Cards</option>
+            </select>
+            <select id="expReimbFilter" class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-white">
+              <option value="all">All Status</option>
+              <option value="reimb_pending">Pending Reimb.</option>
+              <option value="reimb_settled">Settled Reimb.</option>
+              <option value="personal">Personal Only</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="border-b border-slate-200 text-slate-500">
+                <th class="py-2 pr-2">Date</th>
+                <th class="py-2 pr-2">Category &amp; Notes</th>
+                <th class="py-2 pr-2">Source</th>
+                <th class="py-2 pr-2">Status</th>
+                <th class="py-2 pr-2 text-right">Amount</th>
+                <th class="py-2 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody id="expensesTableBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 6: HISTORY ==================== -->
+    <section id="tab-history" class="tab-panel space-y-4">
+      <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-extrabold text-slate-900">Unified Transaction Ledger</h2>
+            <p class="text-xs text-slate-500">Combined view across income, expenses, transfers, loans &amp; goal savings.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <select id="historyTypeFilter" class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-white">
+              <option value="all">All Types</option>
+              <option value="inflow">Inflow Only</option>
+              <option value="outflow">Outflow Only</option>
+              <option value="transfer">Transfers</option>
+            </select>
+            <button type="button" data-action="export-history-pdf" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">Export Ledger PDF</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="rounded-xl bg-emerald-50 border border-emerald-200 p-3">
+            <p class="text-[11px] font-bold uppercase text-emerald-700">Total Inflow</p>
+            <p id="histInflow" class="text-lg font-extrabold text-emerald-800 tabular-nums amt-mask">₹0</p>
+          </div>
+          <div class="rounded-xl bg-rose-50 border border-rose-200 p-3">
+            <p class="text-[11px] font-bold uppercase text-rose-700">Total Outflow</p>
+            <p id="histOutflow" class="text-lg font-extrabold text-rose-800 tabular-nums amt-mask">₹0</p>
+          </div>
+          <div class="rounded-xl bg-slate-100 border border-slate-200 p-3">
+            <p class="text-[11px] font-bold uppercase text-slate-600">Net Cashflow</p>
+            <p id="histNet" class="text-lg font-extrabold text-slate-900 tabular-nums amt-mask">₹0</p>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="border-b border-slate-200 text-slate-500">
+                <th class="py-2 pr-2">Date</th>
+                <th class="py-2 pr-2">Type</th>
+                <th class="py-2 pr-2">Description</th>
+                <th class="py-2 pr-2">Account</th>
+                <th class="py-2 text-right">Amount</th>
+              </tr>
+            </thead>
+            <tbody id="historyTableBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 7: BUDGET, LOANS & GOALS ==================== -->
+    <section id="tab-budget" class="tab-panel space-y-4">
+      <!-- Daily Safe-Spend Card -->
+      <div class="bg-gradient-to-r from-indigo-900 to-slate-900 text-white rounded-2xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <p class="text-xs font-bold uppercase tracking-wider text-indigo-300">Daily Safe-Spend (This Month)</p>
+          <p id="safeSpendDaily" class="text-3xl font-extrabold mt-1 tabular-nums amt-mask">₹0</p>
+          <p id="safeSpendSub" class="text-xs text-indigo-200 mt-1">Common Cash minus monthly misc/emergency reserve divided by remaining days</p>
+        </div>
+        <div class="flex flex-col gap-1.5 min-w-[200px]">
+          <label class="text-[11px] font-semibold text-indigo-200">Monthly Misc / Emergency Reserve (₹)</label>
+          <div class="flex gap-2">
+            <input id="miscReserveInput" type="number" min="0" step="100" class="w-full px-3 py-1.5 rounded-xl bg-white/10 border border-white/20 text-white text-xs font-bold tabular-nums" />
+            <button type="button" data-action="save-misc-reserve" class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold">Save</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <!-- Category Budgets -->
+        <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-3">
+          <h2 class="text-sm font-extrabold text-slate-900">Category Budgets (Monthly)</h2>
+          <form id="budgetForm" class="flex flex-wrap gap-2">
+            <input id="budgetCatInput" type="text" required placeholder="Category" class="flex-1 min-w-[120px] px-3 py-1.5 rounded-xl border border-slate-200 text-xs" />
+            <input id="budgetLimitInput" type="number" min="1" step="50" required placeholder="Limit (₹)" class="w-28 px-3 py-1.5 rounded-xl border border-slate-200 text-xs tabular-nums" />
+            <button type="submit" class="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-bold">Set</button>
+          </form>
+          <div id="budgetsList" class="space-y-2.5"></div>
+        </div>
+
+        <!-- Money Lent / Borrowed -->
+        <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-3">
+          <h2 class="text-sm font-extrabold text-slate-900">Money Lent / Returned</h2>
+          <form id="loanForm" class="grid grid-cols-2 gap-2">
+            <input id="loanPerson" type="text" required placeholder="Person name" class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs" />
+            <input id="loanAmount" type="number" min="1" step="0.01" required placeholder="Amount (₹)" class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs tabular-nums" />
+            <input id="loanDate" type="date" required class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs" />
+            <button type="submit" class="py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold">Record Lent</button>
+          </form>
+          <div id="loansList" class="space-y-2"></div>
+        </div>
+      </div>
+
+      <!-- Savings Goals -->
+      <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-3">
+        <h2 class="text-sm font-extrabold text-slate-900">Savings Goals</h2>
+        <form id="goalForm" class="grid grid-cols-1 sm:grid-cols-5 gap-2">
+          <input id="goalTitle" type="text" required placeholder="Goal name (e.g. Vacation)" class="px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+          <input id="goalTarget" type="number" min="1" required placeholder="Target (₹)" class="px-3 py-2 rounded-xl border border-slate-200 text-xs tabular-nums" />
+          <input id="goalSaved" type="number" min="0" value="0" placeholder="Saved (₹)" class="px-3 py-2 rounded-xl border border-slate-200 text-xs tabular-nums" />
+          <input id="goalDeadline" type="date" required class="px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+          <button type="submit" class="py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">+ Add Goal</button>
+        </form>
+        <div id="goalsList" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 8: BACKUP & CLOUD ==================== -->
+    <section id="tab-backup" class="tab-panel space-y-4">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <!-- Exports & Security -->
+        <div class="space-y-4">
+          <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-3">
+            <h2 class="text-sm font-extrabold text-slate-900">Local Backups &amp; Exports</h2>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" data-action="export-json" class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">Export JSON</button>
+              <label class="cursor-pointer px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold">
+                Import JSON
+                <input id="importJsonInput" type="file" accept="application/json" class="hidden" />
+              </label>
+              <button type="button" data-action="export-csv" class="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold">Export CSV</button>
+              <button type="button" data-action="export-ics" class="px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold">Due Alerts .ics</button>
+              <button type="button" data-action="test-alert-sound" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">Test Alert Sound</button>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-3">
+            <h2 class="text-sm font-extrabold text-slate-900">App Lock (PIN &amp; Biometrics)</h2>
+            <p id="passcodeStatusText" class="text-xs text-slate-500">App lock is currently disabled.</p>
+            <div class="flex flex-wrap gap-2">
+              <input id="newPinInput" type="password" inputmode="numeric" maxlength="8" placeholder="Set 4-8 digit PIN" class="px-3 py-2 rounded-xl border border-slate-200 text-xs w-40" />
+              <button type="button" data-action="set-pin" class="px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">Enable / Update PIN</button>
+              <button type="button" data-action="remove-pin" class="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold">Disable Lock</button>
+              <button type="button" data-action="lock-now" class="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">Lock Now</button>
+            </div>
+            <button type="button" data-action="enable-biometric" class="px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-semibold">Enable WebAuthn Biometric Hint</button>
+          </div>
+        </div>
+
+        <!-- Firebase Firestore Cloud Sync & Drive -->
+        <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-extrabold text-slate-900">Firebase Firestore Cloud Sync</h2>
+              <p class="text-[11px] text-slate-500">Config is persisted locally under <code class="bg-slate-100 px-1 rounded">smartcash_fb_config_backup</code></p>
+            </div>
+            <span id="fbAuthBadge" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600">Not Configured</span>
+          </div>
+
+          <textarea id="firebaseConfigInput" rows="7" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}' class="w-full p-3 rounded-xl border border-slate-200 font-mono text-[11px] bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+
+          <div class="flex flex-wrap gap-2">
+            <button type="button" data-action="fb-save-config" class="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold">Save &amp; Init Config</button>
+            <button type="button" data-action="fb-signin" class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">Sign In with Google</button>
+            <button type="button" data-action="fb-signout" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">Sign Out</button>
+          </div>
+
+          <div class="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+            <button type="button" data-action="fb-sync-up" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Sync Up Now</button>
+            <button type="button" data-action="fb-sync-down" class="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold">Sync Down (Restore)</button>
+            <button type="button" data-action="gdrive-info" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">Google Drive Backup</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== MODALS ==================== -->
+
+  <!-- Unified Card Breakdown / Accounts / Statement Modal -->
+  <div id="cardsBreakdownModal" class="modal-overlay fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm items-center justify-center p-3">
+    <div class="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl border border-slate-100 p-5 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h3 id="cardsBreakdownTitle" class="text-lg font-extrabold text-slate-800">Card &amp; Account Details</h3>
+          <p id="cardsBreakdownSub" class="text-xs text-slate-500"></p>
+        </div>
+        <button type="button" data-close-modal="cardsBreakdownModal" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-bold">&times;</button>
+      </div>
+      <div id="cardsBreakdownTabs" class="flex items-center gap-1.5">
+        <button type="button" data-action="switch-breakdown-tab" data-type="billed" data-breakdown-tab="billed" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-rose-600 text-white">Billed</button>
+        <button type="button" data-action="switch-breakdown-tab" data-type="unbilled" data-breakdown-tab="unbilled" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600">Unbilled</button>
+        <button type="button" data-action="switch-breakdown-tab" data-type="accounts" data-breakdown-tab="accounts" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600">Accounts</button>
+      </div>
+      <div id="cardsBreakdownBody" class="overflow-y-auto flex-1 space-y-2.5 pr-1"></div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+        <button type="button" data-close-modal="cardsBreakdownModal" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">Close</button>
+        <button type="button" data-tab="cards" data-close-modal="cardsBreakdownModal" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">Open Cards Tab</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Inline Edit Card Dues Modal -->
+  <div id="editCardDuesModal" class="modal-overlay fixed inset-0 z-[60] bg-slate-900/50 backdrop-blur-sm items-center justify-center p-3">
+    <div class="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-slate-100 p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 id="editCardDuesTitle" class="text-lg font-extrabold text-slate-800">Edit Card Dues</h3>
+          <p id="editCardDuesSub" class="text-xs text-slate-500"></p>
+        </div>
+        <button type="button" data-close-modal="editCardDuesModal" class="w-8 h-8 rounded-full bg-slate-100 font-bold">&times;</button>
+      </div>
+      <form id="editCardDuesForm" class="space-y-3">
+        <input type="hidden" id="editCardDuesId" />
+        <input type="hidden" id="editCardDuesReturnTab" value="billed" />
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="text-xs font-semibold text-rose-700">Billed Due (₹)</label>
+            <input id="editCardBilledInput" type="number" step="0.01" min="0" required class="w-full mt-1 px-3 py-2 rounded-xl border border-rose-200 bg-rose-50/40 text-sm font-bold text-rose-800 tabular-nums" />
+          </div>
+          <div>
+            <label class="text-xs font-semibold text-indigo-700">Unbilled Due (₹)</label>
+            <input id="editCardUnbilledInput" type="number" step="0.01" min="0" required class="w-full mt-1 px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50/40 text-sm font-bold text-indigo-800 tabular-nums" />
+          </div>
+        </div>
+        <div>
+          <label class="text-xs font-semibold text-slate-600">Unbilled Mode</label>
+          <select id="editCardModeInput" class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 text-sm">
+            <option value="manual">Manual (Editable)</option>
+            <option value="auto">Auto (Calculated from Card Expenses)</option>
+          </select>
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm">Save Card Dues</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add / Edit Bank Account Modal -->
+  <div id="bankModal" class="modal-overlay fixed inset-0 z-[60] bg-slate-900/50 backdrop-blur-sm items-center justify-center p-3">
+    <div class="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-slate-100 p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 id="bankModalTitle" class="text-lg font-extrabold text-slate-800">Account Details</h3>
+        <button type="button" data-close-modal="bankModal" class="w-8 h-8 rounded-full bg-slate-100 font-bold">&times;</button>
+      </div>
+      <form id="bankForm" class="space-y-3">
+        <input type="hidden" id="bankEditId" />
+        <div>
+          <label class="text-xs font-semibold text-slate-600">Account / Wallet Name</label>
+          <input id="bankNameInput" type="text" required class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="text-xs font-semibold text-slate-600">Type</label>
+            <select id="bankTypeInput" class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 text-sm">
+              <option value="savings">Savings</option>
+              <option value="current">Current</option>
+              <option value="wallet">Wallet</option>
+              <option value="cash">Cash</option>
+              <option value="reserved">Reserved / Purpose</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-xs font-semibold text-slate-600">Balance (₹)</label>
+            <input id="bankBalanceInput" type="number" step="0.01" required class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold tabular-nums" />
+          </div>
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm">Save Account</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Pay Card Modal -->
+  <div id="payCardModal" class="modal-overlay fixed inset-0 z-[60] bg-slate-900/50 backdrop-blur-sm items-center justify-center p-3">
+    <div class="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-slate-100 p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 id="payCardTitle" class="text-lg font-extrabold text-slate-800">Pay Card Bill</h3>
+          <p id="payCardSub" class="text-xs text-slate-500"></p>
+        </div>
+        <button type="button" data-close-modal="payCardModal" class="w-8 h-8 rounded-full bg-slate-100 font-bold">&times;</button>
+      </div>
+      <form id="payCardForm" class="space-y-3">
+        <input type="hidden" id="payCardId" />
+        <div>
+          <label class="text-xs font-semibold text-slate-600">Pay From Account</label>
+          <select id="payFromAccount" required class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 text-sm"></select>
+        </div>
+        <div>
+          <label class="text-xs font-semibold text-slate-600">Amount (₹)</label>
+          <input id="payCardAmount" type="number" step="0.01" min="0.01" required class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold tabular-nums" />
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm">Confirm Payment</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Transfer Funds Modal -->
+  <div id="transferModal" class="modal-overlay fixed inset-0 z-[60] bg-slate-900/50 backdrop-blur-sm items-center justify-center p-3">
+    <div class="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-slate-100 p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-extrabold text-slate-800">Transfer Between Accounts</h3>
+        <button type="button" data-close-modal="transferModal" class="w-8 h-8 rounded-full bg-slate-100 font-bold">&times;</button>
+      </div>
+      <form id="transferForm" class="space-y-3">
+        <div>
+          <label class="text-xs font-semibold text-slate-600">From Account</label>
+          <select id="trFrom" required class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 text-sm"></select>
+        </div>
+        <div>
+          <label class="text-xs font-semibold text-slate-600">To Account</label>
+          <select id="trTo" required class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 text-sm"></select>
+        </div>
+        <div>
+          <label class="text-xs font-semibold text-slate-600">Amount (₹)</label>
+          <input id="trAmount" type="number" step="0.01" min="0.01" required class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold tabular-nums" />
+        </div>
+        <input id="trNote" type="text" placeholder="Note (optional)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm">Transfer Now</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Statement Preview Modal -->
+  <div id="stmtPreviewModal" class="modal-overlay fixed inset-0 z-[60] bg-slate-900/50 backdrop-blur-sm items-center justify-center p-3">
+    <div class="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl border border-slate-100 p-5 space-y-3">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 id="stmtPreviewTitle" class="text-lg font-extrabold text-slate-800">Expense Statement</h3>
+          <p id="stmtPreviewSub" class="text-xs text-slate-500"></p>
+        </div>
+        <button type="button" data-close-modal="stmtPreviewModal" class="w-8 h-8 rounded-full bg-slate-100 font-bold">&times;</button>
+      </div>
+      <div id="stmtPreviewBody" class="overflow-y-auto flex-1 space-y-2 pr-1 text-xs"></div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+        <button type="button" data-close-modal="stmtPreviewModal" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">Close</button>
+        <button type="button" data-action="export-expense-pdf" class="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold">Export PDF</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main App Script -->
+  <script>
+    (function () {
+      'use strict';
+
+      // ==================== CONSTANTS & STATE ====================
+      const STORAGE_KEY = 'smartcash_v3_state';
+      const FB_CONFIG_KEY = 'smartcash_fb_config_backup';
+      const SYNC_META_KEY = 'smartcash_last_synced_at';
+      const PRIVACY_KEY = 'smartcash_privacy_hidden';
+
+      let fbApp = null;
+      let fbAuth = null;
+      let fbDb = null;
+      let fbUser = null;
+      let autoSyncTimer = null;
+      let liabilityChart = null;
+      let currentBreakdownTab = 'billed';
+      let state = null;
+
+      const todayISO = () => new Date().toISOString().slice(0, 10);
+      const currentMonthISO = () => new Date().toISOString().slice(0, 7);
+      const uid = (prefix) => prefix + '_' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
+      const esc = (s) => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+      const fmtINR = (n) => '₹' + (Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+
+      function fmtDateShort(d) {
+        if (!d) return '';
+        const dt = typeof d === 'string' ? new Date(d) : d;
+        if (Number.isNaN(dt.getTime())) return String(d);
+        return dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+      }
+
+      function toast(msg) {
+        const box = document.getElementById('toastContainer');
+        if (!box) return;
+        const el = document.createElement('div');
+        el.className = 'bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-lg border border-slate-700 pointer-events-auto transition-opacity duration-300';
+        el.textContent = msg;
+        box.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          setTimeout(() => el.remove(), 300);
+        }, 2600);
+      }
+
+      function playAlertBeep() {
+        try {
+          const ctx = new (window.AudioContext || window.webkitAudioContext)();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.value = 880;
+          gain.gain.setValueAtTime(0.15, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.36);
+        } catch (err) {
+          toast('Audio alert unavailable on this browser.');
+        }
+      }
+
+      function createDefaultCards() {
+        const templates = [
+          ['HDFC Regalia', '1042', 18, 8, 20],
+          ['HDFC Millennia', '2219', 15, 5, 20],
+          ['ICICI Amazon Pay', '3301', 12, 2, 20],
+          ['ICICI Coral', '4482', 20, 10, 20],
+          ['SBI Cashback', '5510', 22, 12, 20],
+          ['Axis Magnus', '6634', 10, 30, 20],
+          ['Axis Airtel', '7741', 14, 4, 20],
+          ['Amex MRCC', '8802', 5, 25, 20],
+          ['Kotak Zen', '9915', 16, 6, 20],
+          ['OneCard Metal', '1128', 1, 19, 18],
+          ['IDFC Select', '2237', 24, 14, 20],
+          ['IndusInd Legend', '3349', 19, 9, 20],
+          ['RBL ShopRite', '4450', 26, 16, 20],
+          ['Yes Bank Kiwi', '5561', 8, 28, 20],
+          ['HSBC Live+', '6672', 11, 1, 20],
+          ['SC Smart', '7783', 21, 11, 20],
+          ['BOB Eterna', '8894', 13, 3, 20],
+          ['Federal Scapia', '9905', 17, 7, 20],
+          ['Au Lit', '1209', 23, 13, 20],
+          ['Tata Neu Infinity', '2318', 25, 15, 20]
+        ];
+        return templates.map((t, i) => ({
+          id: 'card_' + (i + 1),
+          name: t[0],
+          last4: t[1],
+          billDay: t[2],
+          dueDay: t[3],
+          graceDays: t[4],
+          billedDue: 0,
+          unbilledDue: 0,
+          mode: 'manual'
+        }));
+      }
+
+      function getDefaultState() {
+        return {
+          accounts: [
+            { id: 'acc_hdfc', name: 'HDFC Savings', type: 'savings', balance: 45000 },
+            { id: 'acc_icici', name: 'ICICI Salary', type: 'savings', balance: 28000 },
+            { id: 'acc_cash', name: 'Cash in Hand', type: 'cash', balance: 6500 },
+            { id: 'acc_wallet', name: 'UPI / Paytm Wallet', type: 'wallet', balance: 2500 },
+            { id: 'acc_emg', name: 'Emergency Reserve', type: 'reserved', balance: 50000 }
+          ],
+          cards: createDefaultCards(),
+          incomes: [],
+          expenses: [],
+          transfers: [],
+          loans: [],
+          goals: [],
+          budgets: [
+            { id: 'bud_1', category: 'Food & Dining', limit: 6000 },
+            { id: 'bud_2', category: 'Transport & Fuel', limit: 4000 }
+          ],
+          miscReserve: 10000,
+          pin: '',
+          biometricEnabled: false,
+          firebaseConfig: ''
+        };
+      }
+
+      // ==================== SYNC STATUS & PERSISTENCE ====================
+      function formatSyncTime(iso) {
+        if (!iso) return '';
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return '';
+        return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
+      }
+
+      function setSyncStatus(mode, iso) {
+        const el = document.getElementById('syncStatusBadge');
+        if (!el) return;
+        if (mode === 'syncing') {
+          el.textContent = 'Syncing…';
+          el.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap';
+        } else if (mode === 'synced') {
+          const ts = iso || new Date().toISOString();
+          try { localStorage.setItem(SYNC_META_KEY, ts); } catch (_) {}
+          el.textContent = `Synced • ${formatSyncTime(ts)}`;
+          el.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap';
+        } else if (mode === 'error') {
+          el.textContent = 'Sync failed — retrying';
+          el.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap';
+        } else {
+          let last = '';
+          try { last = localStorage.getItem(SYNC_META_KEY) || ''; } catch (_) {}
+          el.textContent = last ? `Saved locally (last sync ${formatSyncTime(last)})` : 'Saved locally';
+          el.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap';
+        }
+      }
+
+      function pushToFirebaseSilent() {
+        if (!fbDb || !fbUser) {
+          setSyncStatus('local');
+          return;
+        }
+        const updatedAt = new Date().toISOString();
+        setSyncStatus('syncing');
+        try {
+          fbDb.collection('users').doc(fbUser.uid).collection('smartcash').doc('state').set({
+            payload: JSON.stringify(state),
+            updatedAt
+          }).then(() => {
+            setSyncStatus('synced', updatedAt);
+          }).catch(() => {
+            setSyncStatus('error');
+          });
+        } catch (err) {
+          setSyncStatus('error');
+        }
+      }
+
+      function scheduleAutoSync() {
+        if (!fbDb || !fbUser) {
+          setSyncStatus('local');
+          return;
+        }
+        clearTimeout(autoSyncTimer);
+        setSyncStatus('syncing');
+        autoSyncTimer = setTimeout(pushToFirebaseSilent, 2500);
+      }
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          const def = getDefaultState();
+          state = raw ? Object.assign(def, JSON.parse(raw)) : def;
+          if (!Array.isArray(state.cards) || state.cards.length === 0) state.cards = createDefaultCards();
+          if (!Array.isArray(state.accounts)) state.accounts = def.accounts;
+          const savedCfg = localStorage.getItem(FB_CONFIG_KEY);
+          if (!state.firebaseConfig && savedCfg) state.firebaseConfig = savedCfg;
+        } catch (err) {
+          state = getDefaultState();
+        }
+        const cfgBox = document.getElementById('firebaseConfigInput');
+        if (cfgBox) cfgBox.value = state.firebaseConfig || '';
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          if (state.firebaseConfig) localStorage.setItem(FB_CONFIG_KEY, state.firebaseConfig);
+          scheduleAutoSync();
+        } catch (err) {
+          console.error('saveState error:', err);
+        }
+      }
+
+      function initFirebaseFromConfig(cfgStr) {
+        if (!cfgStr || !window.firebase) return;
+        const badge = document.getElementById('fbAuthBadge');
+        const headerBadge = document.getElementById('cloudUserBadge');
+        try {
+          const cfg = JSON.parse(cfgStr);
+          if (!cfg.apiKey || !cfg.projectId) throw new Error('Missing apiKey or projectId');
+          fbApp = firebase.apps.length ? firebase.app() : firebase.initializeApp(cfg);
+          fbAuth = firebase.auth();
+          fbDb = firebase.firestore();
+          if (badge) {
+            badge.textContent = 'Configured';
+            badge.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700';
+          }
+          fbAuth.onAuthStateChanged(user => {
+            fbUser = user;
+            if (user) {
+              if (badge) {
+                badge.textContent = `Signed in: ${user.email}`;
+                badge.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700';
+              }
+              if (headerBadge) {
+                headerBadge.textContent = user.email.split('@')[0];
+                headerBadge.className = 'hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200';
+              }
+            } else {
+              if (badge) {
+                badge.textContent = 'Configured (Signed Out)';
+                badge.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800';
+              }
+              if (headerBadge) {
+                headerBadge.textContent = 'Offline Mode';
+                headerBadge.className = 'hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200';
+              }
+            }
+            setSyncStatus('local');
+          });
+        } catch (err) {
+          if (badge) {
+            badge.textContent = 'Invalid JSON';
+            badge.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700';
+          }
+          toast('Invalid Firebase JSON config.');
+        }
+      }
+
+      // ==================== CALCULATIONS ====================
+      function getCardUnbilled(card) {
+        if (!card) return 0;
+        if (card.mode === 'auto') {
+          return state.expenses
+            .filter(e => e.sourceType === 'card' && e.sourceId === card.id)
+            .reduce((s, e) => s + (Number(e.amount) || 0), 0);
+        }
+        return Number(card.unbilledDue) || 0;
+      }
+
+      function getNextDueInfo(card) {
+        const now = new Date();
+        now.setHours(0, 0, 0, 0);
+        let year = now.getFullYear();
+        let month = now.getMonth();
+        let due = new Date(year, month, Number(card.dueDay) || 1);
+        if (due < now) due = new Date(year, month + 1, Number(card.dueDay) || 1);
+        const daysLeft = Math.max(0, Math.round((due - now) / 86400000));
+        return { date: due, daysLeft };
+      }
+
+      function getInterestFreeDays(card) {
+        const now = new Date();
+        now.setHours(0, 0, 0, 0);
+        const billDay = Number(card.billDay) || 1;
+        const grace = Number(card.graceDays) || 20;
+        let nextBill = new Date(now.getFullYear(), now.getMonth(), billDay);
+        if (nextBill < now) nextBill = new Date(now.getFullYear(), now.getMonth() + 1, billDay);
+        const daysToBill = Math.round((nextBill - now) / 86400000);
+        return Math.max(1, daysToBill + grace);
+      }
+
+      function getAccountName(type, id) {
+        if (type === 'card') {
+          const c = state.cards.find(x => x.id === id);
+          return c ? `${c.name} ••${c.last4}` : 'Deleted Card';
+        }
+        const a = state.accounts.find(x => x.id === id);
+        return a ? a.name : 'Deleted Account';
+      }
+
+      function getFilteredExpenses() {
+        const pType = document.getElementById('stmtPeriodType')?.value || 'month';
+        const dVal = document.getElementById('stmtDateInput')?.value || '';
+        const mVal = document.getElementById('stmtMonthInput')?.value || '';
+        const yVal = document.getElementById('stmtYearInput')?.value || '';
+        const q = (document.getElementById('expSearchInput')?.value || '').trim().toLowerCase();
+        const srcF = document.getElementById('expSourceFilter')?.value || 'all';
+        const reimbF = document.getElementById('expReimbFilter')?.value || 'all';
+
+        const rows = state.expenses.filter(e => {
+          const dt = e.date || '';
+          if (pType === 'day' && dVal && dt !== dVal) return false;
+          if (pType === 'month' && mVal && !dt.startsWith(mVal)) return false;
+          if (pType === 'year' && yVal && !dt.startsWith(yVal)) return false;
+          if (srcF !== 'all' && e.sourceType !== srcF) return false;
+          if (reimbF === 'reimb_pending' && !(e.reimbursable && !e.reimbSettled)) return false;
+          if (reimbF === 'reimb_settled' && !(e.reimbursable && e.reimbSettled)) return false;
+          if (reimbF === 'personal' && e.reimbursable) return false;
+          if (q) {
+            const hay = [e.category, e.subcategory, e.notes, (e.tags || []).join(' '), e.splitWith, getAccountName(e.sourceType, e.sourceId)].join(' ').toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        }).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+        return { rows, pType, dVal, mVal, yVal, q, srcF, reimbF };
+      }
+
+      // ==================== MODAL & TAB HELPERS ====================
+      function openModal(id) {
+        const el = document.getElementById(id);
+        if (el) el.classList.add('open');
+      }
+
+      function closeModal(id) {
+        const el = document.getElementById(id);
+        if (el) el.classList.remove('open');
+      }
+
+      function switchTab(tabName) {
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+        const panel = document.getElementById('tab-' + tabName);
+        if (panel) panel.classList.add('active');
+        document.querySelectorAll('.nav-tab').forEach(b => {
+          const active = b.dataset.tab === tabName;
+          b.className = active
+            ? 'nav-tab px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap bg-indigo-600 text-white shadow-sm'
+            : 'nav-tab px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap bg-slate-100 text-slate-600 hover:bg-slate-200';
+        });
+      }
+
+      // ==================== UNIFIED BREAKDOWN MODAL ====================
+      function syncBreakdownTabs(type) {
+        currentBreakdownTab = (type === 'unbilled' || type === 'accounts') ? type : 'billed';
+        document.querySelectorAll('[data-breakdown-tab]').forEach(btn => {
+          const isActive = btn.dataset.breakdownTab === currentBreakdownTab;
+          const t = btn.dataset.breakdownTab;
+          if (t === 'billed') {
+            btn.className = isActive
+              ? 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-rose-600 text-white'
+              : 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-rose-50 hover:text-rose-700';
+          } else if (t === 'unbilled') {
+            btn.className = isActive
+              ? 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 text-white'
+              : 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700';
+          } else {
+            btn.className = isActive
+              ? 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 text-white'
+              : 'px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700';
+          }
+        });
+      }
+
+      function showCardsBreakdown(type) {
+        syncBreakdownTabs(type);
+        const titleEl = document.getElementById('cardsBreakdownTitle');
+        const subEl = document.getElementById('cardsBreakdownSub');
+        const bodyEl = document.getElementById('cardsBreakdownBody');
+
+        if (currentBreakdownTab === 'accounts') {
+          const total = state.accounts.reduce((s, a) => s + (Number(a.balance) || 0), 0);
+          titleEl.textContent = 'Accounts & Wallets Breakdown';
+          subEl.textContent = `${state.accounts.length} account(s) • Total: ${fmtINR(total)}`;
+          bodyEl.innerHTML = state.accounts.map(a => `
+            <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border ${a.type === 'reserved' ? 'bg-violet-50/40 border-violet-200' : 'bg-emerald-50/40 border-emerald-200'}">
+              <div>
+                <p class="text-sm font-bold text-slate-800">${esc(a.name)}</p>
+                <p class="text-[11px] uppercase font-semibold text-slate-500">${esc(a.type)}</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="font-extrabold tabular-nums amt-mask text-slate-900">${fmtINR(a.balance)}</span>
+                <button type="button" data-action="edit-bank" data-id="${esc(a.id)}" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold">Edit</button>
+              </div>
+            </div>
+          `).join('');
+          openModal('cardsBreakdownModal');
+          return;
+        }
+
+        const isBilled = currentBreakdownTab === 'billed';
+        const items = state.cards.map(c => ({
+          card: c,
+          info: getNextDueInfo(c),
+          billed: Number(c.billedDue) || 0,
+          unbilled: getCardUnbilled(c),
+          amt: isBilled ? (Number(c.billedDue) || 0) : getCardUnbilled(c)
+        })).filter(x => x.amt > 0).sort((a, b) => isBilled ? a.info.daysLeft - b.info.daysLeft : b.amt - a.amt);
+
+        const total = items.reduce((s, x) => s + x.amt, 0);
+        titleEl.textContent = isBilled ? 'Billed Dues Breakdown' : 'Unbilled Dues Breakdown';
+        subEl.textContent = `${items.length} card(s) • Total: ${fmtINR(total)}`;
+        bodyEl.innerHTML = items.length === 0
+          ? `<p class="text-xs text-slate-400 text-center py-6">No ${isBilled ? 'billed' : 'unbilled'} dues across your 20 cards.</p>`
+          : items.map(({ card, info, billed, unbilled, amt }) => `
+            <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border ${isBilled ? 'bg-rose-50/40 border-rose-200' : 'bg-indigo-50/40 border-indigo-200'}">
+              <div class="cursor-pointer" data-action="show-card-statement" data-id="${esc(card.id)}">
+                <p class="text-sm font-bold text-slate-800 hover:text-indigo-700">${esc(card.name)} <span class="text-xs font-normal text-slate-500">••${esc(card.last4)}</span></p>
+                <p class="text-xs text-slate-500">${isBilled ? `Due ${fmtDateShort(info.date)} (${info.daysLeft === 0 ? 'Today' : info.daysLeft + 'd left'})` : `Bill Day ${card.billDay} • ${card.mode === 'auto' ? 'Auto' : 'Manual'}`} • Billed: <span class="amt-mask">${fmtINR(billed)}</span> • Unbilled: <span class="amt-mask">${fmtINR(unbilled)}</span></p>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="font-extrabold tabular-nums amt-mask ${isBilled ? 'text-rose-600' : 'text-indigo-700'}">${fmtINR(amt)}</span>
+                <button type="button" data-action="open-edit-card-dues" data-id="${esc(card.id)}" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold">Edit</button>
+                ${isBilled ? `<button type="button" data-action="open-pay-card" data-id="${esc(card.id)}" data-close-modal="cardsBreakdownModal" class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-xs font-bold">Pay</button>` : ''}
+              </div>
+            </div>`).join('');
+        openModal('cardsBreakdownModal');
+      }
+
+      function openEditCardDuesModal(cardId) {
+        const card = state.cards.find(c => c.id === cardId);
+        if (!card) return;
+        document.getElementById('editCardDuesId').value = card.id;
+        document.getElementById('editCardDuesReturnTab').value = currentBreakdownTab;
+        document.getElementById('editCardDuesTitle').textContent = `Edit ${card.name} (••${card.last4})`;
+        document.getElementById('editCardDuesSub').textContent = `Bill Day ${card.billDay} • Update billed or unbilled dues`;
+        document.getElementById('editCardBilledInput').value = Number(card.billedDue) || 0;
+        document.getElementById('editCardUnbilledInput').value = getCardUnbilled(card);
+        document.getElementById('editCardModeInput').value = card.mode || 'manual';
+        openModal('editCardDuesModal');
+      }
+
+      function showCardStatement(cardId) {
+        const card = state.cards.find(c => c.id === cardId);
+        if (!card) return;
+        const info = getNextDueInfo(card);
+        const billed = Number(card.billedDue) || 0;
+        const unbilled = getCardUnbilled(card);
+        const freeDays = getInterestFreeDays(card);
+        const txns = state.expenses.filter(e => e.sourceType === 'card' && e.sourceId === card.id).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+        document.getElementById('cardsBreakdownTitle').textContent = `${card.name} (••${card.last4})`;
+        document.getElementById('cardsBreakdownSub').textContent = `Bill Day ${card.billDay} • Next Due ${fmtDateShort(info.date)} (${info.daysLeft}d left) • ${freeDays}d interest-free`;
+        const txnRows = txns.length === 0
+          ? '<p class="text-xs text-slate-400 text-center py-4">No logged expenses on this card yet.</p>'
+          : txns.slice(0, 20).map(e => `
+              <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+                <div><p class="font-bold text-slate-800">${esc(e.category)}${e.subcategory ? ' / ' + esc(e.subcategory) : ''}</p><p class="text-[11px] text-slate-500">${esc(e.date)}${e.notes ? ' — ' + esc(e.notes) : ''}</p></div>
+                <span class="font-extrabold text-slate-800 tabular-nums amt-mask">${fmtINR(e.amount)}</span>
+              </div>`).join('');
+        document.getElementById('cardsBreakdownBody').innerHTML = `
+          <div class="grid grid-cols-3 gap-2">
+            <div class="rounded-xl bg-rose-50 border border-rose-200 p-2.5"><p class="text-[10px] font-bold uppercase text-rose-700">Billed Due</p><p class="text-sm font-extrabold text-rose-700 tabular-nums amt-mask">${fmtINR(billed)}</p></div>
+            <div class="rounded-xl bg-indigo-50 border border-indigo-200 p-2.5"><p class="text-[10px] font-bold uppercase text-indigo-700">Unbilled</p><p class="text-sm font-extrabold text-indigo-700 tabular-nums amt-mask">${fmtINR(unbilled)}</p></div>
+            <div class="rounded-xl bg-slate-100 border border-slate-200 p-2.5"><p class="text-[10px] font-bold uppercase text-slate-600">Total</p><p class="text-sm font-extrabold text-slate-800 tabular-nums amt-mask">${fmtINR(billed + unbilled)}</p></div>
+          </div>
+          <div class="flex gap-2">
+            <button type="button" data-action="open-edit-card-dues" data-id="${esc(card.id)}" class="flex-1 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold">Edit Dues</button>
+            ${billed > 0 ? `<button type="button" data-action="open-pay-card" data-id="${esc(card.id)}" data-close-modal="cardsBreakdownModal" class="flex-1 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">Pay Bill Now</button>` : ''}
+          </div>
+          <div class="space-y-1.5 pt-1"><p class="text-xs font-bold text-slate-700">Recent Transactions (${txns.length})</p>${txnRows}</div>`;
+        openModal('cardsBreakdownModal');
+      }
+
+      // ==================== RENDERERS ====================
+      function populateAccountSelects() {
+        const bankOpts = state.accounts.map(a => `<option value="${esc(a.id)}">${esc(a.name)} (${fmtINR(a.balance)})</option>`).join('');
+        ['incAccount', 'payFromAccount', 'trFrom', 'trTo'].forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.innerHTML = bankOpts;
+        });
+        const expSrc = document.getElementById('expSource');
+        if (expSrc) {
+          const bGroup = `<optgroup label="Banks & Wallets">${state.accounts.map(a => `<option value="bank:${esc(a.id)}">${esc(a.name)}</option>`).join('')}</optgroup>`;
+          const cGroup = `<optgroup label="Credit Cards">${state.cards.map(c => `<option value="card:${esc(c.id)}">${esc(c.name)} ••${esc(c.last4)}</option>`).join('')}</optgroup>`;
+          expSrc.innerHTML = bGroup + cGroup;
+        }
+      }
+
+      function renderDashboard() {
+        const commonAccounts = state.accounts.filter(a => a.type !== 'reserved');
+        const reservedAccounts = state.accounts.filter(a => a.type === 'reserved');
+        const commonCash = commonAccounts.reduce((s, a) => s + (Number(a.balance) || 0), 0);
+        const reservedTotal = reservedAccounts.reduce((s, a) => s + (Number(a.balance) || 0), 0);
+
+        const billedTotal = state.cards.reduce((s, c) => s + (Number(c.billedDue) || 0), 0);
+        const billedCount = state.cards.filter(c => (Number(c.billedDue) || 0) > 0).length;
+        const unbilledTotal = state.cards.reduce((s, c) => s + getCardUnbilled(c), 0);
+        const unbilledCount = state.cards.filter(c => getCardUnbilled(c) > 0).length;
+
+        const pendingReimbs = state.expenses.filter(e => e.reimbursable && !e.reimbSettled);
+        const pendingReimbTotal = pendingReimbs.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+
+        document.getElementById('kpiCommonCash').textContent = fmtINR(commonCash);
+        document.getElementById('kpiBilledDue').textContent = fmtINR(billedTotal);
+        document.getElementById('kpiBilledSub').textContent = `${billedCount} card(s) with billed dues`;
+        document.getElementById('kpiUnbilledDue').textContent = fmtINR(unbilledTotal);
+        document.getElementById('kpiUnbilledSub').textContent = `${unbilledCount} card(s) with unbilled balance`;
+        document.getElementById('kpiPendingReimb').textContent = fmtINR(pendingReimbTotal);
+        document.getElementById('kpiPendingReimbSub').textContent = `${pendingReimbs.length} pending claim(s)`;
+
+        document.getElementById('dashReservedTotal').textContent = fmtINR(reservedTotal);
+        document.getElementById('dashReservedList').innerHTML = reservedAccounts.length === 0
+          ? '<p class="text-xs text-slate-400">No reserved/purpose funds yet.</p>'
+          : reservedAccounts.map(a => `
+            <div class="flex items-center justify-between p-2.5 rounded-xl bg-violet-50/60 border border-violet-200 text-xs">
+              <span class="font-bold text-slate-800">${esc(a.name)}</span>
+              <span class="font-extrabold text-violet-700 tabular-nums amt-mask">${fmtINR(a.balance)}</span>
+            </div>`).join('');
+
+        const dueCards = state.cards.filter(c => (Number(c.billedDue) || 0) > 0)
+          .map(c => ({ card: c, info: getNextDueInfo(c) }))
+          .sort((a, b) => a.info.daysLeft - b.info.daysLeft);
+        document.getElementById('dashAdvisorList').innerHTML = dueCards.length === 0
+          ? '<p class="text-xs text-emerald-600 font-semibold py-2">All credit card bills are currently clear!</p>'
+          : dueCards.slice(0, 6).map(({ card, info }) => `
+            <div class="flex items-center justify-between p-2.5 rounded-xl bg-rose-50/50 border border-rose-200 text-xs">
+              <div>
+                <p class="font-bold text-slate-800">${esc(card.name)} ••${esc(card.last4)}</p>
+                <p class="text-[11px] text-rose-700 font-medium">Due ${fmtDateShort(info.date)} (${info.daysLeft === 0 ? 'Today!' : info.daysLeft + 'd left'})</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="font-extrabold text-rose-700 tabular-nums amt-mask">${fmtINR(card.billedDue)}</span>
+                <button type="button" data-action="open-pay-card" data-id="${esc(card.id)}" class="px-2 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-bold">Pay</button>
+              </div>
+            </div>`).join('');
+
+        const bestCards = state.cards.map(c => ({ card: c, free: getInterestFreeDays(c) }))
+          .sort((a, b) => b.free - a.free).slice(0, 6);
+        document.getElementById('dashBestCardsList').innerHTML = bestCards.map(({ card, free }, i) => `
+          <div class="flex items-center justify-between p-3 rounded-xl border ${i === 0 ? 'bg-indigo-50 border-indigo-200' : 'bg-slate-50 border-slate-200'} text-xs">
+            <div>
+              <p class="font-bold text-slate-800">${i === 0 ? '★ ' : ''}${esc(card.name)}</p>
+              <p class="text-[11px] text-slate-500">••${esc(card.last4)} • Bill Day ${card.billDay}</p>
+            </div>
+            <span class="px-2 py-1 rounded-lg ${i === 0 ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-slate-700'} font-bold">${free}d free</span>
+          </div>`).join('');
+
+        document.getElementById('dashCommonBanksGrid').innerHTML = commonAccounts.map(a => `
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <p class="text-xs font-bold text-slate-800">${esc(a.name)}</p>
+            <p class="text-[10px] uppercase font-semibold text-slate-500">${esc(a.type)}</p>
+            <p class="text-sm font-extrabold text-slate-900 mt-1 tabular-nums amt-mask">${fmtINR(a.balance)}</p>
+          </div>`).join('');
+
+        // Doughnut Chart
+        const ctx = document.getElementById('liabilityChart');
+        if (ctx && window.Chart) {
+          if (liabilityChart) liabilityChart.destroy();
+          liabilityChart = new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+              labels: ['Common Cash', 'Billed Dues', 'Unbilled Dues'],
+              datasets: [{
+                data: [Math.max(0, commonCash), Math.max(0, billedTotal), Math.max(0, unbilledTotal)],
+                backgroundColor: ['#10b981', '#e11d48', '#4f46e5'],
+                borderWidth: 0
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } } },
+              cutout: '65%'
+            }
+          });
+        }
+      }
+
+      function renderCards() {
+        const filter = document.getElementById('cardFilterSelect')?.value || 'all';
+        const q = (document.getElementById('cardSearchInput')?.value || '').trim().toLowerCase();
+        const list = state.cards.filter(c => {
+          const info = getNextDueInfo(c);
+          const billed = Number(c.billedDue) || 0;
+          const unbilled = getCardUnbilled(c);
+          if (filter === 'billed' && billed <= 0) return false;
+          if (filter === 'unbilled' && unbilled <= 0) return false;
+          if (filter === 'due_soon' && !(billed > 0 && info.daysLeft <= 7)) return false;
+          if (q && !(c.name.toLowerCase().includes(q) || String(c.last4).includes(q))) return false;
+          return true;
+        });
+        document.getElementById('cardsGrid').innerHTML = list.map(c => {
+          const info = getNextDueInfo(c);
+          const billed = Number(c.billedDue) || 0;
+          const unbilled = getCardUnbilled(c);
+          const free = getInterestFreeDays(c);
+          return `
+            <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <h3 class="text-sm font-extrabold text-slate-900">${esc(c.name)}</h3>
+                  <p class="text-[11px] text-slate-500">••${esc(c.last4)} • Bill ${c.billDay} • Due ${c.dueDay} • ${free}d free</p>
+                </div>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${c.mode === 'auto' ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-600'}">${c.mode === 'auto' ? 'AUTO' : 'MANUAL'}</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                <div class="p-2 rounded-xl bg-rose-50/70 border border-rose-100">
+                  <p class="text-[10px] font-bold uppercase text-rose-700">Billed</p>
+                  <p class="font-extrabold text-rose-700 tabular-nums amt-mask">${fmtINR(billed)}</p>
+                  <p class="text-[10px] text-rose-600">Due ${fmtDateShort(info.date)} (${info.daysLeft}d)</p>
+                </div>
+                <div class="p-2 rounded-xl bg-indigo-50/70 border border-indigo-100">
+                  <p class="text-[10px] font-bold uppercase text-indigo-700">Unbilled</p>
+                  <p class="font-extrabold text-indigo-700 tabular-nums amt-mask">${fmtINR(unbilled)}</p>
+                  <p class="text-[10px] text-indigo-600">Grace ${c.graceDays}d</p>
+                </div>
+              </div>
+              <div class="flex gap-2">
+                <button type="button" data-action="open-edit-card-dues" data-id="${esc(c.id)}" class="flex-1 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold">Edit Dues</button>
+                <button type="button" data-action="show-card-statement" data-id="${esc(c.id)}" class="flex-1 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold">Statement</button>
+                ${billed > 0 ? `<button type="button" data-action="open-pay-card" data-id="${esc(c.id)}" class="flex-1 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">Pay</button>` : ''}
+              </div>
+            </div>`;
+        }).join('');
+      }
+
+      function renderBanks() {
+        document.getElementById('banksList').innerHTML = state.accounts.map((a, idx) => `
+          <div class="bg-white rounded-2xl p-4 border ${a.type === 'reserved' ? 'border-violet-200 bg-violet-50/20' : 'border-slate-200'} shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p class="text-sm font-extrabold text-slate-900">${esc(a.name)}</p>
+              <span class="inline-block mt-0.5 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${a.type === 'reserved' ? 'bg-violet-100 text-violet-700' : 'bg-emerald-50 text-emerald-700'}">${esc(a.type)}</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-lg font-extrabold text-slate-900 tabular-nums amt-mask mr-2">${fmtINR(a.balance)}</span>
+              <button type="button" data-action="move-bank-up" data-id="${esc(a.id)}" ${idx === 0 ? 'disabled' : ''} class="px-2 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold disabled:opacity-40">&uarr;</button>
+              <button type="button" data-action="move-bank-down" data-id="${esc(a.id)}" ${idx === state.accounts.length - 1 ? 'disabled' : ''} class="px-2 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold disabled:opacity-40">&darr;</button>
+              <button type="button" data-action="edit-bank" data-id="${esc(a.id)}" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold">Edit</button>
+              <button type="button" data-action="delete-bank" data-id="${esc(a.id)}" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold">Del</button>
+            </div>
+          </div>`).join('');
+      }
+
+      function renderIncomeAndReimb() {
+        const reimbs = state.expenses.filter(e => e.reimbursable && !e.reimbSettled);
+        const totalReimb = reimbs.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+        document.getElementById('reimbTotalBadge').textContent = fmtINR(totalReimb);
+        document.getElementById('reimbursementsList').innerHTML = reimbs.length === 0
+          ? '<p class="text-xs text-slate-400">No pending reimbursements.</p>'
+          : reimbs.map(e => `
+            <div class="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-amber-50/60 border border-amber-200 text-xs">
+              <div>
+                <p class="font-bold text-slate-800">${esc(e.category)}${e.notes ? ' — ' + esc(e.notes) : ''}</p>
+                <p class="text-[11px] text-slate-500">${esc(e.date)} • ${esc(getAccountName(e.sourceType, e.sourceId))}</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="font-extrabold text-amber-800 tabular-nums amt-mask">${fmtINR(e.amount)}</span>
+                <button type="button" data-action="settle-reimb" data-id="${esc(e.id)}" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">Mark Settled</button>
+              </div>
+            </div>`).join('');
+
+        document.getElementById('incomeTableBody').innerHTML = state.incomes.length === 0
+          ? '<tr><td colspan="6" class="py-4 text-center text-slate-400">No income logged yet.</td></tr>'
+          : state.incomes.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')).map(i => `
+            <tr>
+              <td class="py-2 pr-2 whitespace-nowrap text-slate-500">${esc(i.date)}</td>
+              <td class="py-2 pr-2 font-semibold text-slate-800">${esc(i.title)}</td>
+              <td class="py-2 pr-2 text-slate-600">${esc(getAccountName('bank', i.accountId))}</td>
+              <td class="py-2 pr-2"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${i.status === 'received' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}">${esc(i.status)}</span></td>
+              <td class="py-2 pr-2 text-right font-extrabold text-emerald-700 tabular-nums amt-mask">${fmtINR(i.amount)}</td>
+              <td class="py-2 text-right"><button type="button" data-action="delete-income" data-id="${esc(i.id)}" class="text-rose-600 font-bold hover:underline">Del</button></td>
+            </tr>`).join('');
+      }
+
+      function renderExpenses() {
+        const { rows, pType, dVal, mVal, yVal, q, srcF, reimbF } = getFilteredExpenses();
+        const sumTotal = rows.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+
+        const badgeText = pType === 'day' ? 'Day-wise' : pType === 'month' ? 'Month-wise' : pType === 'year' ? 'Year-wise' : 'All Time';
+        const periodLabel = pType === 'day' ? (dVal || 'All Days') : pType === 'month' ? (mVal || 'All Months') : pType === 'year' ? (yVal || 'All Years') : 'All Expenses';
+
+        document.getElementById('expensePeriodBadge').textContent = badgeText;
+        document.getElementById('expensePeriodLabel').textContent = periodLabel + (q || srcF !== 'all' || reimbF !== 'all' ? ' (Filtered)' : '');
+        document.getElementById('expensePeriodCount').textContent = String(rows.length);
+        document.getElementById('expensePeriodSum').textContent = fmtINR(sumTotal);
+
+        document.getElementById('expensesTableBody').innerHTML = rows.length === 0
+          ? '<tr><td colspan="6" class="py-6 text-center text-slate-400">No expenses match the selected period/filter.</td></tr>'
+          : rows.map(e => `
+            <tr>
+              <td class="py-2 pr-2 whitespace-nowrap text-slate-500">${esc(e.date)}</td>
+              <td class="py-2 pr-2">
+                <p class="font-bold text-slate-800">${esc(e.category)}${e.subcategory ? ' / ' + esc(e.subcategory) : ''}</p>
+                <p class="text-[11px] text-slate-500">${esc(e.notes || '')}${e.splitWith ? ` [Split: ${esc(e.splitWith)}]` : ''} ${(e.tags || []).map(t => `<span class="text-indigo-600 font-semibold">${esc(t)}</span>`).join(' ')}</p>
+              </td>
+              <td class="py-2 pr-2 text-slate-600">${esc(getAccountName(e.sourceType, e.sourceId))}</td>
+              <td class="py-2 pr-2">
+                ${e.reimbursable
+                  ? (e.reimbSettled ? '<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">Reimb. Settled</span>' : '<span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px] font-bold">Reimb. Pending</span>')
+                  : '<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">Personal</span>'}
+              </td>
+              <td class="py-2 pr-2 text-right font-extrabold text-slate-900 tabular-nums amt-mask">${fmtINR(e.amount)}</td>
+              <td class="py-2 text-right whitespace-nowrap"><button type="button" data-action="delete-expense" data-id="${esc(e.id)}" class="text-rose-600 font-bold hover:underline">Del</button></td>
+            </tr>`).join('');
+      }
+
+      function renderHistory() {
+        const filter = document.getElementById('historyTypeFilter')?.value || 'all';
+        const entries = [];
+        state.incomes.forEach(i => entries.push({ date: i.date, type: 'inflow', desc: `Income: ${i.title}`, acct: getAccountName('bank', i.accountId), amt: Number(i.amount) || 0 }));
+        state.expenses.forEach(e => entries.push({ date: e.date, type: 'outflow', desc: `Expense: ${e.category}${e.notes ? ' — ' + e.notes : ''}`, acct: getAccountName(e.sourceType, e.sourceId), amt: Number(e.amount) || 0 }));
+        state.transfers.forEach(t => entries.push({ date: t.date, type: 'transfer', desc: `Transfer${t.note ? ': ' + t.note : ''}`, acct: `${getAccountName('bank', t.fromId)} → ${getAccountName('bank', t.toId)}`, amt: Number(t.amount) || 0 }));
+        state.loans.forEach(l => entries.push({ date: l.date, type: l.returned ? 'inflow' : 'outflow', desc: `Loan ${l.returned ? 'Returned' : 'Lent'}: ${l.person}`, acct: 'Personal', amt: Number(l.amount) || 0 }));
+
+        entries.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+        const filtered = filter === 'all' ? entries : entries.filter(x => x.type === filter);
+
+        const inflow = entries.filter(x => x.type === 'inflow').reduce((s, x) => s + x.amt, 0);
+        const outflow = entries.filter(x => x.type === 'outflow').reduce((s, x) => s + x.amt, 0);
+        document.getElementById('histInflow').textContent = fmtINR(inflow);
+        document.getElementById('histOutflow').textContent = fmtINR(outflow);
+        document.getElementById('histNet').textContent = fmtINR(inflow - outflow);
+
+        document.getElementById('historyTableBody').innerHTML = filtered.length === 0
+          ? '<tr><td colspan="5" class="py-5 text-center text-slate-400">No ledger entries yet.</td></tr>'
+          : filtered.map(x => `
+            <tr>
+              <td class="py-2 pr-2 text-slate-500 whitespace-nowrap">${esc(x.date)}</td>
+              <td class="py-2 pr-2"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${x.type === 'inflow' ? 'bg-emerald-50 text-emerald-700' : x.type === 'outflow' ? 'bg-rose-50 text-rose-700' : 'bg-indigo-50 text-indigo-700'}">${esc(x.type)}</span></td>
+              <td class="py-2 pr-2 font-semibold text-slate-800">${esc(x.desc)}</td>
+              <td class="py-2 pr-2 text-slate-600">${esc(x.acct)}</td>
+              <td class="py-2 text-right font-extrabold tabular-nums amt-mask ${x.type === 'inflow' ? 'text-emerald-700' : x.type === 'outflow' ? 'text-rose-700' : 'text-indigo-700'}">${x.type === 'inflow' ? '+' : x.type === 'outflow' ? '-' : ''}${fmtINR(x.amt)}</td>
+            </tr>`).join('');
+      }
+
+      function renderBudgetLoansGoals() {
+        const commonCash = state.accounts.filter(a => a.type !== 'reserved').reduce((s, a) => s + (Number(a.balance) || 0), 0);
+        const reserve = Number(state.miscReserve) || 0;
+        const now = new Date();
+        const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+        const daysLeft = Math.max(1, daysInMonth - now.getDate() + 1);
+        const safeDaily = Math.max(0, (commonCash - reserve) / daysLeft);
+        document.getElementById('safeSpendDaily').textContent = fmtINR(safeDaily);
+        document.getElementById('safeSpendSub').textContent = `Common Cash ${fmtINR(commonCash)} − Reserve ${fmtINR(reserve)} ÷ ${daysLeft} day(s) left`;
+        document.getElementById('miscReserveInput').value = reserve;
+
+        const curM = currentMonthISO();
+        document.getElementById('budgetsList').innerHTML = state.budgets.length === 0
+          ? '<p class="text-xs text-slate-400">No category budgets set.</p>'
+          : state.budgets.map(b => {
+            const spent = state.expenses.filter(e => (e.date || '').startsWith(curM) && e.category.toLowerCase() === b.category.toLowerCase()).reduce((s, e) => s + (Number(e.amount) || 0), 0);
+            const pct = Math.min(100, Math.round((spent / (Number(b.limit) || 1)) * 100));
+            return `
+              <div class="space-y-1">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-bold text-slate-800">${esc(b.category)}</span>
+                  <span class="tabular-nums text-slate-600 amt-mask">${fmtINR(spent)} / ${fmtINR(b.limit)} <button type="button" data-action="delete-budget" data-id="${esc(b.id)}" class="ml-1 text-rose-600 font-bold">&times;</button></span>
+                </div>
+                <div class="h-2 rounded-full bg-slate-100 overflow-hidden">
+                  <div class="h-full ${pct >= 90 ? 'bg-rose-500' : pct >= 70 ? 'bg-amber-500' : 'bg-emerald-500'}" style="width:${pct}%"></div>
+                </div>
+              </div>`;
+          }).join('');
+
+        document.getElementById('loansList').innerHTML = state.loans.length === 0
+          ? '<p class="text-xs text-slate-400">No loans recorded.</p>'
+          : state.loans.map(l => `
+            <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+              <div>
+                <p class="font-bold text-slate-800">${esc(l.person)}</p>
+                <p class="text-[11px] text-slate-500">${esc(l.date)} • ${l.returned ? 'Returned' : 'Pending'}</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="font-extrabold tabular-nums amt-mask ${l.returned ? 'text-emerald-700' : 'text-amber-700'}">${fmtINR(l.amount)}</span>
+                ${!l.returned ? `<button type="button" data-action="return-loan" data-id="${esc(l.id)}" class="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">Returned</button>` : ''}
+                <button type="button" data-action="delete-loan" data-id="${esc(l.id)}" class="text-rose-600 font-bold">&times;</button>
+              </div>
+            </div>`).join('');
+
+        document.getElementById('goalsList').innerHTML = state.goals.length === 0
+          ? '<p class="text-xs text-slate-400">No savings goals yet.</p>'
+          : state.goals.map(g => {
+            const target = Number(g.target) || 1;
+            const saved = Number(g.saved) || 0;
+            const pct = Math.min(100, Math.round((saved / target) * 100));
+            const monthsLeft = Math.max(1, Math.ceil((new Date(g.deadline) - new Date()) / (86400000 * 30)));
+            const perMonth = Math.max(0, (target - saved) / monthsLeft);
+            return `
+              <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                <div class="flex items-center justify-between">
+                  <p class="text-sm font-bold text-slate-900">${esc(g.title)}</p>
+                  <button type="button" data-action="delete-goal" data-id="${esc(g.id)}" class="text-rose-600 text-xs font-bold">&times;</button>
+                </div>
+                <p class="text-xs text-slate-600 tabular-nums amt-mask">${fmtINR(saved)} / ${fmtINR(target)} (${pct}%)</p>
+                <div class="h-2 rounded-full bg-slate-200 overflow-hidden"><div class="h-full bg-emerald-500" style="width:${pct}%"></div></div>
+                <p class="text-[11px] font-semibold text-indigo-700">Save ${fmtINR(perMonth)}/mo • Due ${esc(g.deadline)}</p>
+              </div>`;
+          }).join('');
+      }
+
+      function updatePrivacyUI() {
+        const hidden = localStorage.getItem(PRIVACY_KEY) === '1';
+        document.body.classList.toggle('privacy-active', hidden);
+        const lbl = document.getElementById('privacyToggleLabel');
+        if (lbl) lbl.textContent = hidden ? 'Show ₹' : 'Hide ₹';
+      }
+
+      function updatePasscodeUI() {
+        const txt = document.getElementById('passcodeStatusText');
+        if (txt) {
+          txt.textContent = state.pin
+            ? `App lock is ENABLED${state.biometricEnabled ? ' (Biometric hint active)' : ''}.`
+            : 'App lock is currently disabled.';
+        }
+        const bioBtn = document.getElementById('biometricUnlockBtn');
+        if (bioBtn) bioBtn.classList.toggle('hidden', !state.biometricEnabled);
+      }
+
+      function showLockScreenIfNeeded() {
+        const ls = document.getElementById('lockScreen');
+        if (!ls) return;
+        if (state.pin) {
+          ls.classList.remove('hidden');
+          ls.classList.add('flex');
+        } else {
+          ls.classList.add('hidden');
+          ls.classList.remove('flex');
+        }
+      }
+
+      function renderAll() {
+        populateAccountSelects();
+        renderDashboard();
+        renderCards();
+        renderBanks();
+        renderIncomeAndReimb();
+        renderExpenses();
+        renderHistory();
+        renderBudgetLoansGoals();
+        updatePasscodeUI();
+      }
+
+      // ==================== EXPORTS ====================
+      function downloadFile(content, filename, mime) {
+        const blob = new Blob([content], { type: mime });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      }
+
+      function exportICS() {
+        const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//SmartFin//DueAlerts//EN'];
+        state.cards.filter(c => (Number(c.billedDue) || 0) > 0).forEach(c => {
+          const info = getNextDueInfo(c);
+          const ds = info.date.toISOString().slice(0, 10).replace(/-/g, '');
+          lines.push('BEGIN:VEVENT', `DTSTART;VALUE=DATE:${ds}`, `SUMMARY:Pay ${c.name} (••${c.last4}) - ${fmtINR(c.billedDue)}`, 'END:VEVENT');
+        });
+        lines.push('END:VCALENDAR');
+        downloadFile(lines.join('\r\n'), 'smartfin-card-dues.ics', 'text/calendar');
+        toast('Exported due-date .ics calendar.');
+      }
+
+      function exportExpensePDF() {
+        if (!window.jspdf || !window.jspdf.jsPDF) {
+          toast('PDF library not loaded yet.');
+          return;
+        }
+        const { rows } = getFilteredExpenses();
+        const doc = new window.jspdf.jsPDF();
+        doc.setFontSize(14);
+        doc.text('SmartFin — Expense Statement', 14, 16);
+        doc.setFontSize(10);
+        const total = rows.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+        doc.text(`Items: ${rows.length}   |   Total: Rs. ${total.toFixed(2)}`, 14, 23);
+        doc.autoTable({
+          startY: 28,
+          head: [['Date', 'Category', 'Notes', 'Source', 'Amount (Rs.)']],
+          body: rows.map(e => [e.date, e.category, e.notes || '', getAccountName(e.sourceType, e.sourceId), Number(e.amount).toFixed(2)])
+        });
+        doc.save('smartfin-expenses.pdf');
+        toast('Exported Expense Statement PDF.');
+      }
+
+      function exportHistoryPDF() {
+        if (!window.jspdf || !window.jspdf.jsPDF) {
+          toast('PDF library not loaded yet.');
+          return;
+        }
+        const doc = new window.jspdf.jsPDF();
+        doc.setFontSize(14);
+        doc.text('SmartFin — Unified History Ledger', 14, 16);
+        const body = [];
+        state.incomes.forEach(i => body.push([i.date, 'INFLOW', i.title, Number(i.amount).toFixed(2)]));
+        state.expenses.forEach(e => body.push([e.date, 'OUTFLOW', e.category, Number(e.amount).toFixed(2)]));
+        body.sort((a, b) => (b[0] || '').localeCompare(a[0] || ''));
+        doc.autoTable({ startY: 24, head: [['Date', 'Type', 'Description', 'Amount (Rs.)']], body });
+        doc.save('smartfin-history.pdf');
+        toast('Exported History PDF.');
+      }
+
+      // ==================== DELEGATED EVENT LISTENERS ====================
+      document.addEventListener('click', e => {
+        const closeBtn = e.target.closest('[data-close-modal]');
+        if (closeBtn) closeModal(closeBtn.dataset.closeModal);
+
+        const tabBtn = e.target.closest('[data-tab]');
+        if (tabBtn) {
+          switchTab(tabBtn.dataset.tab);
+          return;
+        }
+
+        const actEl = e.target.closest('[data-action]');
+        if (!actEl) return;
+        const a = actEl.dataset.action;
+        const id = actEl.dataset.id;
+
+        if (a === 'toggle-privacy') {
+          const next = localStorage.getItem(PRIVACY_KEY) === '1' ? '0' : '1';
+          localStorage.setItem(PRIVACY_KEY, next);
+          updatePrivacyUI();
+        } else if (a === 'show-cards-breakdown') {
+          showCardsBreakdown(actEl.dataset.type || 'billed');
+        } else if (a === 'switch-breakdown-tab') {
+          showCardsBreakdown(actEl.dataset.type || 'billed');
+        } else if (a === 'open-edit-card-dues') {
+          openEditCardDuesModal(id);
+        } else if (a === 'show-card-statement') {
+          showCardStatement(id);
+        } else if (a === 'open-pay-card') {
+          const card = state.cards.find(c => c.id === id);
+          if (!card) return;
+          document.getElementById('payCardId').value = card.id;
+          document.getElementById('payCardTitle').textContent = `Pay ${card.name} (••${card.last4})`;
+          document.getElementById('payCardSub').textContent = `Current Billed Due: ${fmtINR(card.billedDue)}`;
+          document.getElementById('payCardAmount').value = Number(card.billedDue) || 0;
+          populateAccountSelects();
+          openModal('payCardModal');
+        } else if (a === 'open-add-bank') {
+          document.getElementById('bankEditId').value = '';
+          document.getElementById('bankModalTitle').textContent = 'Add Account / Wallet';
+          document.getElementById('bankNameInput').value = '';
+          document.getElementById('bankTypeInput').value = 'savings';
+          document.getElementById('bankBalanceInput').value = '0';
+          openModal('bankModal');
+        } else if (a === 'edit-bank') {
+          const acc = state.accounts.find(x => x.id === id);
+          if (!acc) return;
+          document.getElementById('bankEditId').value = acc.id;
+          document.getElementById('bankModalTitle').textContent = 'Edit Account';
+          document.getElementById('bankNameInput').value = acc.name;
+          document.getElementById('bankTypeInput').value = acc.type;
+          document.getElementById('bankBalanceInput').value = Number(acc.balance) || 0;
+          openModal('bankModal');
+        } else if (a === 'delete-bank') {
+          if (state.accounts.length <= 1) { toast('Keep at least one account.'); return; }
+          state.accounts = state.accounts.filter(x => x.id !== id);
+          saveState(); renderAll(); toast('Account removed.');
+        } else if (a === 'move-bank-up' || a === 'move-bank-down') {
+          const idx = state.accounts.findIndex(x => x.id === id);
+          if (idx < 0) return;
+          const swap = a === 'move-bank-up' ? idx - 1 : idx + 1;
+          if (swap < 0 || swap >= state.accounts.length) return;
+          const tmp = state.accounts[idx];
+          state.accounts[idx] = state.accounts[swap];
+          state.accounts[swap] = tmp;
+          saveState(); renderAll();
+        } else if (a === 'open-transfer-modal') {
+          populateAccountSelects();
+          document.getElementById('trAmount').value = '';
+          document.getElementById('trNote').value = '';
+          openModal('transferModal');
+        } else if (a === 'delete-expense') {
+          const exp = state.expenses.find(x => x.id === id);
+          if (exp && exp.sourceType === 'bank') {
+            const acc = state.accounts.find(x => x.id === exp.sourceId);
+            if (acc) acc.balance = (Number(acc.balance) || 0) + (Number(exp.amount) || 0);
+          }
+          state.expenses = state.expenses.filter(x => x.id !== id);
+          saveState(); renderAll(); toast('Expense deleted.');
+        } else if (a === 'settle-reimb') {
+          const exp = state.expenses.find(x => x.id === id);
+          if (!exp) return;
+          exp.reimbSettled = true;
+          saveState(); renderAll(); toast('Reimbursement marked settled.');
+        } else if (a === 'delete-income') {
+          state.incomes = state.incomes.filter(x => x.id !== id);
+          saveState(); renderAll(); toast('Income deleted.');
+        } else if (a === 'preview-expense-stmt') {
+          const { rows } = getFilteredExpenses();
+          const sum = rows.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+          document.getElementById('stmtPreviewTitle').textContent = 'Expense Statement Preview';
+          document.getElementById('stmtPreviewSub').textContent = `${rows.length} item(s) • Total: ${fmtINR(sum)}`;
+          document.getElementById('stmtPreviewBody').innerHTML = rows.length === 0
+            ? '<p class="text-slate-400 text-center py-6">No items for this period.</p>'
+            : rows.map(e => `<div class="flex justify-between p-2 rounded-lg bg-slate-50 border border-slate-200"><div><p class="font-bold text-slate-800">${esc(e.date)} — ${esc(e.category)}</p><p class="text-[11px] text-slate-500">${esc(e.notes || '')}</p></div><span class="font-extrabold tabular-nums amt-mask">${fmtINR(e.amount)}</span></div>`).join('');
+          openModal('stmtPreviewModal');
+        } else if (a === 'export-expense-pdf') {
+          exportExpensePDF();
+        } else if (a === 'export-history-pdf') {
+          exportHistoryPDF();
+        } else if (a === 'export-ics') {
+          exportICS();
+        } else if (a === 'export-json') {
+          downloadFile(JSON.stringify(state, null, 2), `smartfin-backup-${todayISO()}.json`, 'application/json');
+          toast('Exported JSON backup.');
+        } else if (a === 'export-csv') {
+          const lines = ['Date,Category,Subcategory,Amount,Source,Notes'];
+          state.expenses.forEach(e => lines.push([e.date, `"${e.category}"`, `"${e.subcategory || ''}"`, e.amount, `"${getAccountName(e.sourceType, e.sourceId)}"`, `"${e.notes || ''}"`].join(',')));
+          downloadFile(lines.join('\n'), `smartfin-expenses-${todayISO()}.csv`, 'text/csv');
+          toast('Exported CSV.');
+        } else if (a === 'test-alert-sound') {
+          playAlertBeep();
+          toast('Played alert beep.');
+        } else if (a === 'save-misc-reserve') {
+          state.miscReserve = Math.max(0, Number(document.getElementById('miscReserveInput').value) || 0);
+          saveState(); renderAll(); toast('Updated monthly reserve.');
+        } else if (a === 'delete-budget') {
+          state.budgets = state.budgets.filter(b => b.id !== id);
+          saveState(); renderAll();
+        } else if (a === 'return-loan') {
+          const l = state.loans.find(x => x.id === id);
+          if (l) l.returned = true;
+          saveState(); renderAll(); toast('Marked loan returned.');
+        } else if (a === 'delete-loan') {
+          state.loans = state.loans.filter(x => x.id !== id);
+          saveState(); renderAll();
+        } else if (a === 'delete-goal') {
+          state.goals = state.goals.filter(x => x.id !== id);
+          saveState(); renderAll();
+        } else if (a === 'set-pin') {
+          const pin = (document.getElementById('newPinInput').value || '').trim();
+          if (pin.length < 4) { toast('PIN must be at least 4 digits.'); return; }
+          state.pin = pin;
+          saveState(); updatePasscodeUI(); document.getElementById('newPinInput').value = ''; toast('App PIN enabled.');
+        } else if (a === 'remove-pin') {
+          state.pin = ''; state.biometricEnabled = false;
+          saveState(); updatePasscodeUI(); toast('App lock disabled.');
+        } else if (a === 'lock-now') {
+          if (!state.pin) { toast('Set a PIN first.'); return; }
+          showLockScreenIfNeeded();
+        } else if (a === 'enable-biometric') {
+          if (!state.pin) { toast('Set a PIN first.'); return; }
+          state.biometricEnabled = true; saveState(); updatePasscodeUI(); toast('Biometric hint enabled.');
+        } else if (a === 'biometric-unlock') {
+          const ls = document.getElementById('lockScreen');
+          ls.classList.add('hidden'); ls.classList.remove('flex');
+          toast('Unlocked.');
+        } else if (a === 'fb-save-config') {
+          const cfg = (document.getElementById('firebaseConfigInput').value || '').trim();
+          state.firebaseConfig = cfg;
+          saveState();
+          initFirebaseFromConfig(cfg);
+          toast('Saved Firebase config.');
+        } else if (a === 'fb-signin') {
+          if (!fbAuth) { toast('Save valid Firebase config first.'); return; }
+          const provider = new firebase.auth.GoogleAuthProvider();
+          fbAuth.signInWithPopup(provider).then(() => toast('Signed in with Google.')).catch(err => toast(err.message));
+        } else if (a === 'fb-signout') {
+          if (!fbAuth) return;
+          fbAuth.signOut().then(() => toast('Signed out.'));
+        } else if (a === 'fb-sync-up') {
+          if (!fbDb || !fbUser) { toast('Sign in first.'); return; }
+          const updatedAt = new Date().toISOString();
+          setSyncStatus('syncing');
+          fbDb.collection('users').doc(fbUser.uid).collection('smartcash').doc('state').set({
+            payload: JSON.stringify(state),
+            updatedAt
+          }).then(() => {
+            setSyncStatus('synced', updatedAt);
+            toast('Synced UP to Firestore!');
+          }).catch(err => {
+            setSyncStatus('error');
+            toast(err.message);
+          });
+        } else if (a === 'fb-sync-down') {
+          if (!fbDb || !fbUser) { toast('Sign in first.'); return; }
+          setSyncStatus('syncing');
+          fbDb.collection('users').doc(fbUser.uid).collection('smartcash').doc('state').get().then(doc => {
+            if (!doc.exists) { setSyncStatus('local'); toast('No cloud backup yet.'); return; }
+            const data = doc.data();
+            state = Object.assign(getDefaultState(), JSON.parse(data.payload));
+            saveState(); renderAll();
+            setSyncStatus('synced', data.updatedAt || new Date().toISOString());
+            toast('Synced DOWN from Firestore!');
+          }).catch(err => {
+            setSyncStatus('error');
+            toast(err.message);
+          });
+        } else if (a === 'gdrive-info') {
+          toast('Use Export JSON above to save directly into Google Drive.');
+        }
+      });
+
+      // Form Submissions
+      document.getElementById('editCardDuesForm').addEventListener('submit', e => {
+        e.preventDefault();
+        const card = state.cards.find(c => c.id === document.getElementById('editCardDuesId').value);
+        if (!card) return;
+        card.billedDue = Math.max(0, Number(document.getElementById('editCardBilledInput').value) || 0);
+        card.unbilledDue = Math.max(0, Number(document.getElementById('editCardUnbilledInput').value) || 0);
+        card.mode = document.getElementById('editCardModeInput').value === 'auto' ? 'auto' : 'manual';
+        saveState();
+        closeModal('editCardDuesModal');
+        renderAll();
+        showCardsBreakdown(document.getElementById('editCardDuesReturnTab').value || 'billed');
+        toast(`Updated dues for ${card.name}`);
+      });
+
+      document.getElementById('bankForm').addEventListener('submit', e => {
+        e.preventDefault();
+        const editId = document.getElementById('bankEditId').value;
+        const name = document.getElementById('bankNameInput').value.trim();
+        const type = document.getElementById('bankTypeInput').value;
+        const balance = Number(document.getElementById('bankBalanceInput').value) || 0;
+        if (editId) {
+          const acc = state.accounts.find(x => x.id === editId);
+          if (acc) { acc.name = name; acc.type = type; acc.balance = balance; }
+          toast('Account updated.');
+        } else {
+          state.accounts.push({ id: uid('acc'), name, type, balance });
+          toast('Account added.');
+        }
+        saveState(); closeModal('bankModal'); renderAll();
+        if (document.getElementById('cardsBreakdownModal').classList.contains('open')) {
+          showCardsBreakdown('accounts');
+        }
+      });
+
+      document.getElementById('payCardForm').addEventListener('submit', e => {
+        e.preventDefault();
+        const card = state.cards.find(c => c.id === document.getElementById('payCardId').value);
+        const acc = state.accounts.find(a => a.id === document.getElementById('payFromAccount').value);
+        const amt = Number(document.getElementById('payCardAmount').value) || 0;
+        if (!card || !acc || amt <= 0) return;
+        card.billedDue = Math.max(0, (Number(card.billedDue) || 0) - amt);
+        acc.balance = (Number(acc.balance) || 0) - amt;
+        state.transfers.push({ id: uid('tr'), date: todayISO(), fromId: acc.id, toId: card.id, amount: amt, note: `Card Bill: ${card.name}` });
+        saveState(); closeModal('payCardModal'); renderAll();
+        toast(`Paid ${fmtINR(amt)} to ${card.name}.`);
+      });
+
+      document.getElementById('transferForm').addEventListener('submit', e => {
+        e.preventDefault();
+        const fromId = document.getElementById('trFrom').value;
+        const toId = document.getElementById('trTo').value;
+        const amt = Number(document.getElementById('trAmount').value) || 0;
+        if (fromId === toId) { toast('Choose two different accounts.'); return; }
+        const fromAcc = state.accounts.find(x => x.id === fromId);
+        const toAcc = state.accounts.find(x => x.id === toId);
+        if (!fromAcc || !toAcc || amt <= 0) return;
+        fromAcc.balance = (Number(fromAcc.balance) || 0) - amt;
+        toAcc.balance = (Number(toAcc.balance) || 0) + amt;
+        state.transfers.push({ id: uid('tr'), date: todayISO(), fromId, toId, amount: amt, note: document.getElementById('trNote').value.trim() });
+        saveState(); closeModal('transferModal'); renderAll(); toast('Transfer completed.');
+      });
+
+      document.getElementById('incomeForm').addEventListener('submit', e => {
+        e.preventDefault();
+        const title = document.getElementById('incTitle').value.trim();
+        const amount = Number(document.getElementById('incAmount').value) || 0;
+        const date = document.getElementById('incDate').value || todayISO();
+        const accountId = document.getElementById('incAccount').value;
+        const status = document.getElementById('incStatus').value;
+        state.incomes.push({ id: uid('inc'), title, amount, date, accountId, status, notes: document.getElementById('incNotes').value.trim() });
+        if (status === 'received') {
+          const acc = state.accounts.find(x => x.id === accountId);
+          if (acc) acc.balance = (Number(acc.balance) || 0) + amount;
+        }
+        e.target.reset();
+        document.getElementById('incDate').value = todayISO();
+        saveState(); renderAll(); toast('Income saved.');
+      });
+
+      document.getElementById('expenseForm').addEventListener('submit', e => {
+        e.preventDefault();
+        const [sourceType, sourceId] = (document.getElementById('expSource').value || 'bank:').split(':');
+        const amount = Number(document.getElementById('expAmount').value) || 0;
+        const tagsRaw = (document.getElementById('expTags').value || '').trim();
+        const tags = tagsRaw ? tagsRaw.split(/\s+/).map(t => t.startsWith('#') ? t : '#' + t) : [];
+        state.expenses.push({
+          id: uid('exp'),
+          date: document.getElementById('expDate').value || todayISO(),
+          category: document.getElementById('expCategory').value.trim(),
+          subcategory: document.getElementById('expSubcategory').value.trim(),
+          amount,
+          sourceType,
+          sourceId,
+          tags,
+          notes: document.getElementById('expNotes').value.trim(),
+          reimbursable: document.getElementById('expReimb').checked,
+          reimbSettled: false,
+          splitWith: document.getElementById('expSplitWith').value.trim()
+        });
+        if (sourceType === 'bank') {
+          const acc = state.accounts.find(x => x.id === sourceId);
+          if (acc) acc.balance = (Number(acc.balance) || 0) - amount;
+        }
+        e.target.reset();
+        document.getElementById('expDate').value = todayISO();
+        saveState(); renderAll(); toast('Expense logged.');
+      });
+
+      document.getElementById('budgetForm').addEventListener('submit', e => {
+        e.preventDefault();
+        const category = document.getElementById('budgetCatInput').value.trim();
+        const limit = Number(document.getElementById('budgetLimitInput').value) || 0;
+        state.budgets.push({ id: uid('bud'), category, limit });
+        e.target.reset(); saveState(); renderAll(); toast('Budget saved.');
+      });
+
+      document.getElementById('loanForm').addEventListener('submit', e => {
+        e.preventDefault();
+        state.loans.push({
+          id: uid('loan'),
+          person: document.getElementById('loanPerson').value.trim(),
+          amount: Number(document.getElementById('loanAmount').value) || 0,
+          date: document.getElementById('loanDate').value || todayISO(),
+          returned: false
+        });
+        e.target.reset();
+        document.getElementById('loanDate').value = todayISO();
+        saveState(); renderAll(); toast('Loan recorded.');
+      });
+
+      document.getElementById('goalForm').addEventListener('submit', e => {
+        e.preventDefault();
+        state.goals.push({
+          id: uid('goal'),
+          title: document.getElementById('goalTitle').value.trim(),
+          target: Number(document.getElementById('goalTarget').value) || 0,
+          saved: Number(document.getElementById('goalSaved').value) || 0,
+          deadline: document.getElementById('goalDeadline').value
+        });
+        e.target.reset(); saveState(); renderAll(); toast('Goal added.');
+      });
+
+      document.getElementById('unlockForm').addEventListener('submit', e => {
+        e.preventDefault();
+        const val = document.getElementById('unlockPinInput').value;
+        if (val === state.pin) {
+          const ls = document.getElementById('lockScreen');
+          ls.classList.add('hidden'); ls.classList.remove('flex');
+          document.getElementById('unlockPinInput').value = '';
+          document.getElementById('unlockError').textContent = '';
+        } else {
+          document.getElementById('unlockError').textContent = 'Incorrect PIN. Try again.';
+        }
+      });
+
+      document.getElementById('importJsonInput').addEventListener('change', e => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = ev => {
+          try {
+            const parsed = JSON.parse(ev.target.result);
+            state = Object.assign(getDefaultState(), parsed);
+            saveState(); renderAll(); toast('Imported JSON backup successfully.');
+          } catch (err) {
+            toast('Invalid JSON file.');
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      });
+
+      // Period & Filter Listeners
+      document.getElementById('stmtPeriodType').addEventListener('change', e => {
+        const t = e.target.value;
+        document.getElementById('stmtDateInput').classList.toggle('hidden', t !== 'day');
+        document.getElementById('stmtMonthInput').classList.toggle('hidden', t !== 'month');
+        document.getElementById('stmtYearInput').classList.toggle('hidden', t !== 'year');
+        renderExpenses();
+      });
+      ['stmtDateInput', 'stmtMonthInput', 'stmtYearInput', 'expSourceFilter', 'expReimbFilter'].forEach(id => {
+        document.getElementById(id).addEventListener('change', renderExpenses);
+      });
+      document.getElementById('expSearchInput').addEventListener('input', renderExpenses);
+      document.getElementById('cardFilterSelect').addEventListener('change', renderCards);
+      document.getElementById('cardSearchInput').addEventListener('input', renderCards);
+      document.getElementById('historyTypeFilter').addEventListener('change', renderHistory);
+
+      // Silent auto-backup on tab hide / mobile exit
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') pushToFirebaseSilent();
+      });
+      window.addEventListener('pagehide', pushToFirebaseSilent);
+      window.addEventListener('beforeunload', pushToFirebaseSilent);
+
+      // ==================== INIT ====================
+      document.getElementById('incDate').value = todayISO();
+      document.getElementById('expDate').value = todayISO();
+      document.getElementById('loanDate').value = todayISO();
+      document.getElementById('stmtDateInput').value = todayISO();
+      document.getElementById('stmtMonthInput').value = currentMonthISO();
+      document.getElementById('stmtYearInput').value = String(new Date().getFullYear());
+
+      loadState();
+      updatePrivacyUI();
+      setSyncStatus('local');
+      if (state.firebaseConfig) initFirebaseFromConfig(state.firebaseConfig);
+      renderAll();
+      showLockScreenIfNeeded();
+    })();
+  </script>
+</body>
+</html>
